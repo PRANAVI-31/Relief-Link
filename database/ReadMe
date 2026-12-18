@@ -1,3 +1,34 @@
 # ReliefLink Database
+# ReliefLink – Database Design
 
+## Overview
+This folder contains the database design and ER diagrams for the ReliefLink – Disaster Resource Coordination System.
+
+## ER Diagrams
+
+The database design is divided into four role-based modules:
+
+1. Admin Module – User and partner verification management.
+2. Partner Module – Organization registration and resource management.
+3. Coordinator Module – Community needs, resource allocation and delivery coordination.
+4. Volunteer Module – Volunteer profiles and delivery tasks.
+
+## Final ER Diagram
+The final ER diagram represents the complete database structure and relationships between all modules.
+
+## Database
+- Database: MySQL
+- Database Name: relief_link
+- SQL File: relief_link_database.sql
+
+## Main Database Functionalities
+- User Management
+- Partner Verification
+- Coordinator Applications
+- Volunteer Management
+- Resource Offers
+- Aid Needs
+- Resource Allocation
+- Delivery Tracking
+- Delivery Proof Verification
 Contains the SQL scripts for creating the ReliefLink database.
