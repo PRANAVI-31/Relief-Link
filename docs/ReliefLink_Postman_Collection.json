@@ -1,0 +1,259 @@
+{
+  "info": {
+    "name": "ReliefLink Backend API",
+    "description": "Complete Postman collection for ReliefLink Disaster Resource Coordination backend, including positive workflows and error cases (400, 401, 403, 404, 409, 422).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "token", "value": "" },
+    { "key": "needId", "value": "1" },
+    { "key": "offerId", "value": "1" },
+    { "key": "partnerId", "value": "1" },
+    { "key": "allocationId", "value": "1" },
+    { "key": "dispatchId", "value": "1" },
+    { "key": "proofId", "value": "1" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "1. Public & Safety Notice",
+      "item": [
+        {
+          "name": "Get Public Info & Safety Notice",
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/public/info" }
+        },
+        {
+          "name": "Get Privacy-Safe Needs Summary",
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/public/needs/summary" }
+        },
+        {
+          "name": "Submit Public Need Request",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/public/need-submissions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submitterName\": \"Community Rep\",\n  \"contactNumber\": \"9876543210\",\n  \"category\": \"Drinking Water\",\n  \"quantity\": 50,\n  \"unit\": \"cans\",\n  \"urgency\": \"HIGH\",\n  \"area\": \"Zone A - Central\",\n  \"peopleAffected\": 120,\n  \"description\": \"Drinking water required at community hall\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Auth",
+      "item": [
+        {
+          "name": "Register User (COORDINATOR)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Demo Coordinator\",\n  \"email\": \"coord1@example.org\",\n  \"phoneNumber\": \"9876500001\",\n  \"password\": \"StrongPass@123\",\n  \"role\": \"COORDINATOR\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Register ADMIN Blocked (Expect 403)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Bad Actor\",\n  \"email\": \"hacker@example.org\",\n  \"phoneNumber\": \"9876500099\",\n  \"password\": \"StrongPass@123\",\n  \"role\": \"ADMIN\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login (Saves JWT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["const json = pm.response.json(); if (json.token) pm.collectionVariables.set('token', json.token);"],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"coord1@example.org\",\n  \"password\": \"StrongPass@123\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Current User (/me)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/me" }
+        }
+      ]
+    },
+    {
+      "name": "3. Partners & Offers",
+      "item": [
+        {
+          "name": "Register Partner Organization",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/partners",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationName\": \"Hope Relief Trust\",\n  \"organizationType\": \"TRUST\",\n  \"contactPersonName\": \"Ravi Kumar\",\n  \"contactEmail\": \"ravi@hoperelief.org\",\n  \"contactPhone\": \"9876511111\",\n  \"serviceArea\": \"Zone A - Central\",\n  \"addressLine\": \"45 Station Road\",\n  \"city\": \"Hyderabad\",\n  \"state\": \"Telangana\",\n  \"pincode\": \"500001\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin Approve Partner",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/partners/{{partnerId}}/review",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reviewAction\": \"APPROVE\",\n  \"reviewRemarks\": \"Registration certificate verified\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Publish Resource Offer (Verified Partner)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/offers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Drinking Water\",\n  \"availableQuantity\": 100,\n  \"description\": \"20L sealed cans\",\n  \"unit\": \"cans\",\n  \"area\": \"Zone A - Central\",\n  \"availabilityStart\": \"2026-12-18\",\n  \"availabilityEnd\": \"2026-12-31\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Needs & Allocation",
+      "item": [
+        {
+          "name": "Create Need (Coordinator)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/needs",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Drinking Water\",\n  \"quantity\": 80,\n  \"unit\": \"cans\",\n  \"urgency\": \"HIGH\",\n  \"area\": \"Zone A - Central\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Verify Need",
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/needs/{{needId}}/verify" }
+        },
+        {
+          "name": "Search Open Needs (Paginated)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/needs?status=OPEN&area=&page=0&size=20" }
+        },
+        {
+          "name": "Allocate Offer to Need (Partial)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/needs/{{needId}}/allocations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": 1,\n  \"allocatedQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Over-Allocate Offer (Expect 409)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/needs/{{needId}}/allocations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": 1,\n  \"allocatedQuantity\": 9999\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Dispatch & Delivery Verification",
+      "item": [
+        {
+          "name": "Create Dispatch Task",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/dispatches",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"allocationId\": 1,\n  \"volunteerUserId\": 4,\n  \"assignedQuantity\": 50,\n  \"deliveryNotes\": \"Deliver to main shelter entrance\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Dispatch Status (accepted/picked_up/delivered)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/dispatches/{{dispatchId}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"accepted\",\n  \"deliveryNotes\": \"On my way\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Confirm Delivery",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/dispatches/{{dispatchId}}/confirm-delivery",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"proofUrl\": \"https://example.org/proofs/delivery-001.jpg\",\n  \"notes\": \"Signed by shelter lead\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Review Delivery Proof (Coordinator)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/delivery-proofs/{{proofId}}/review",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"verificationStatus\": \"verified\",\n  \"reviewerNotes\": \"Confirmed with shelter\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Dashboards, Reports & Audit",
+      "item": [
+        { "name": "Situation Dashboard", "request": { "method": "GET", "url": "{{baseUrl}}/api/dashboard/situation" } },
+        { "name": "My Role Dashboard", "request": { "method": "GET", "url": "{{baseUrl}}/api/dashboard/me" } },
+        { "name": "Fulfilment Report", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/fulfilment" } },
+        { "name": "Export Fulfilment CSV", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/fulfilment/export" } },
+        { "name": "Audit Timeline", "request": { "method": "GET", "url": "{{baseUrl}}/api/audit-events?page=0&size=20" } }
+      ]
+    }
+  ]
+}

@@ -1,52 +1,53 @@
-import { useCallback, useState } from 'react'
-import { extractApiError } from '../utils/formatters'
-import { ToastContext } from './context'
+import { createContext, useCallback, useContext, useState } from 'react';
 
-/**
- * Global toast notification provider supporting API error extraction.
- */
+const ToastContext = createContext(null);
+
 export function ToastProvider({ children }) {
-  const [toasts, setToasts] = useState([])
+  const [toasts, setToasts] = useState([]);
 
-  const removeToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id))
-  }, [])
+  const remove = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
-  const addToast = useCallback(
-    (type, title, message, durationMs = 5000) => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      setToasts((prev) => [...prev, { id, type, title, message }])
-      if (durationMs > 0) {
-        setTimeout(() => removeToast(id), durationMs)
-      }
+  const push = useCallback(
+    (message, type = 'info', duration = 4000) => {
+      const id = `${Date.now()}-${Math.random()}`;
+      setToasts((prev) => [...prev, { id, message, type }]);
+      setTimeout(() => remove(id), duration);
     },
-    [removeToast],
-  )
+    [remove]
+  );
 
-  const showSuccess = useCallback(
-    (message, title = 'Success') => addToast('success', title, message, 4000),
-    [addToast],
-  )
-
-  const showWarning = useCallback(
-    (message, title = 'Attention') => addToast('warning', title, message, 5500),
-    [addToast],
-  )
-
-  const showApiError = useCallback(
-    (error, fallbackTitle = 'Request Error') => {
-      const parsed = extractApiError(error)
-      addToast('danger', fallbackTitle, parsed.message, 6500)
-      return parsed
-    },
-    [addToast],
-  )
+  const toast = {
+    success: (msg) => push(msg, 'success'),
+    error: (msg) => push(msg, 'error', 5500),
+    info: (msg) => push(msg, 'info'),
+  };
 
   return (
-    <ToastContext.Provider
-      value={{ toasts, removeToast, showSuccess, showWarning, showApiError }}
-    >
+    <ToastContext.Provider value={toast}>
       {children}
+      <div className="toast-stack" role="status" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast toast-${t.type}`}>
+            <span>{t.message}</span>
+            <button
+              type="button"
+              onClick={() => remove(t.id)}
+              style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', fontSize: '1rem' }}
+              aria-label="Dismiss"
+            >
+              ×
+            </button>
+          </div>
+        ))}
+      </div>
     </ToastContext.Provider>
-  )
+  );
+}
+
+export function useToast() {
+  const ctx = useContext(ToastContext);
+  if (!ctx) throw new Error('useToast must be used within ToastProvider');
+  return ctx;
 }

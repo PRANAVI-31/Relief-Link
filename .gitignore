@@ -1,10 +1,37 @@
-HELP.md
-target/
-.mvn/wrapper/maven-wrapper.jar
+### Secrets & Local Environment (NEVER commit) ###
+.env
+.env.local
+.env.*.local
+*.local
+application-local.properties
+backend/src/main/resources/application-local.properties
+frontend/.env
+frontend/.env.local
+
+### Runtime Uploads ###
+uploads/
+backend/uploads/
+
+### Backend (Java / Maven / Spring Boot) ###
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
+backend/build/
+backend/HELP.md
 
-### STS ###
+### Frontend (Node / Vite) ###
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+### IDE & Editor Files ###
+.vscode/
+.idea/
+*.iws
+*.iml
+*.ipr
 .apt_generated
 .classpath
 .factorypath
@@ -12,22 +39,12 @@ target/
 .settings
 .springBeans
 .sts4-cache
-
-### IntelliJ IDEA ###
-.idea
-*.iws
-*.iml
-*.ipr
-
-### NetBeans ###
 /nbproject/private/
 /nbbuild/
 /dist/
 /nbdist/
 /.nb-gradle/
-build/
-!**/src/main/**/build/
-!**/src/test/**/build/
 
-### VS Code ###
-.vscode/
+### OS Files ###
+.DS_Store
+Thumbs.db

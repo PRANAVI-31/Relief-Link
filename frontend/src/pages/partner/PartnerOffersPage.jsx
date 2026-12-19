@@ -1,438 +1,298 @@
-import { Edit3, Lock, Package, Plus, Power } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import EmptyState from '../../components/common/EmptyState'
-import LoadingSpinner from '../../components/common/LoadingSpinner'
-import Modal from '../../components/common/Modal'
-import StatusBadge from '../../components/common/StatusBadge'
-import { COMMON_CATEGORIES, COMMON_UNITS } from '../../constants/enums'
-import { useToast } from '../../hooks/useToast'
-import { partnerService } from '../../services/partnerService'
-import { formatDate, formatNumber } from '../../utils/formatters'
+import { useCallback, useEffect, useState } from 'react';
+import { offersApi, partnersApi } from '../../api/endpoints';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import {
+  EmptyState,
+  ErrorAlert,
+  LoadingState,
+  Modal,
+  Pagination,
+  StatusBadge,
+  formatDate,
+} from '../../components/ui';
 
-const INITIAL_OFFER = {
-  category: COMMON_CATEGORIES[0],
-  available_quantity: '',
-  unit: COMMON_UNITS[0],
+const emptyOffer = {
+  category: '',
+  availableQuantity: '',
+  unit: '',
   area: '',
-  availability_start: '',
-  availability_end: '',
   description: '',
-}
+  availabilityStart: '',
+  availabilityEnd: '',
+};
 
-/**
- * Partner resource offers (`resource_offers`): create, edit details/quantity, toggle ACTIVE/INACTIVE.
- */
-function PartnerOffersPage() {
-  const { showSuccess, showApiError } = useToast()
-  const [org, setOrg] = useState(null)
-  const [offers, setOffers] = useState([])
-  const [form, setForm] = useState(INITIAL_OFFER)
-  const [editingOffer, setEditingOffer] = useState(null)
-  const [editForm, setEditForm] = useState(INITIAL_OFFER)
-  const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
-  const [refreshKey, setRefreshKey] = useState(0)
+export function PartnerOffersPage() {
+  const { hasRole } = useAuth();
+  const isPartner = hasRole('PARTNER');
+  const toast = useToast();
 
-  const reloadData = useCallback(() => {
-    setLoading(true)
-    setRefreshKey((k) => k + 1)
-  }, [])
+  const [myOrg, setMyOrg] = useState(null);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [filters, setFilters] = useState({ status: '', category: '', area: '', page: 0 });
+
+  const [modal, setModal] = useState(null);
+  const [form, setForm] = useState(emptyOffer);
+  const [saving, setSaving] = useState(false);
+  const [modalErr, setModalErr] = useState(null);
+
+  const load = useCallback(async (f = filters) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const promises = [
+        offersApi.list({ status: f.status, category: f.category, area: f.area, page: f.page, size: 15 }),
+      ];
+      if (isPartner) {
+        promises.push(partnersApi.me().catch(() => null));
+      }
+      const [res, org] = await Promise.all(promises);
+      setData(res);
+      if (isPartner) setMyOrg(org);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [filters, isPartner]);
 
   useEffect(() => {
-    let active = true
-    async function load() {
-      try {
-        const profile = await partnerService.getMyPartnerProfile()
-        if (!active) return
-        setOrg(profile.organization)
-        if (profile.organization) {
-          const list = await partnerService.getMyOffers(profile.organization.partner_id)
-          if (active) setOffers(list)
-        } else {
-          setOffers([])
-        }
-      } catch (err) {
-        if (active) showApiError(err, 'Failed to load partner offers')
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-    load()
-    return () => {
-      active = false
-    }
-  }, [refreshKey, showApiError])
+    load(filters);
+  }, [filters.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isVerified = org?.verification_status === 'VERIFIED'
+  const openCreate = () => {
+    setForm(emptyOffer);
+    setModalErr(null);
+    setModal({ mode: 'create' });
+  };
 
-  const handleCreate = async (e) => {
-    e.preventDefault()
-    if (!isVerified) return
-    setSubmitting(true)
-    try {
-      await partnerService.createOffer(form)
-      showSuccess('Resource offer published and visible to coordinators.')
-      setForm(INITIAL_OFFER)
-      reloadData()
-    } catch (err) {
-      showApiError(err, 'Failed to publish offer')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const openEditModal = (offer) => {
-    setEditingOffer(offer)
-    setEditForm({
-      category: offer.category,
-      available_quantity: offer.available_quantity,
-      unit: offer.unit,
-      area: offer.area,
-      availability_start: offer.availability_start || '',
-      availability_end: offer.availability_end || '',
+  const openEdit = (offer) => {
+    setForm({
+      category: offer.category || '',
+      availableQuantity: String(offer.availableQuantity ?? ''),
+      unit: offer.unit || '',
+      area: offer.area || '',
       description: offer.description || '',
-    })
-  }
+      availabilityStart: formatDate(offer.availabilityStart) === '—' ? '' : formatDate(offer.availabilityStart),
+      availabilityEnd: formatDate(offer.availabilityEnd) === '—' ? '' : formatDate(offer.availabilityEnd),
+    });
+    setModalErr(null);
+    setModal({ mode: 'edit', offer });
+  };
 
-  const handleSaveEdit = async (e) => {
-    e.preventDefault()
-    if (!editingOffer) return
-    setSubmitting(true)
+  const saveOffer = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setModalErr(null);
     try {
-      await partnerService.updateOffer(editingOffer.offer_id, editForm)
-      showSuccess(`Offer #${editingOffer.offer_id} updated.`)
-      setEditingOffer(null)
-      reloadData()
+      const payload = {
+        category: form.category.trim(),
+        availableQuantity: Number(form.availableQuantity),
+        unit: form.unit.trim(),
+        area: form.area.trim(),
+        description: form.description.trim() || null,
+        availabilityStart: form.availabilityStart || null,
+        availabilityEnd: form.availabilityEnd || null,
+      };
+      if (modal.mode === 'create') {
+        await offersApi.create(payload);
+        toast.success('Resource offer published.');
+      } else {
+        await offersApi.update(modal.offer.offerId, payload);
+        toast.success(`Offer #${modal.offer.offerId} updated.`);
+      }
+      setModal(null);
+      load(filters);
     } catch (err) {
-      showApiError(err, 'Failed to update offer')
+      setModalErr(err);
     } finally {
-      setSubmitting(false)
+      setSaving(false);
     }
-  }
+  };
 
-  const handleToggleStatus = async (offer) => {
-    const nextStatus = offer.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
+  const toggleStatus = async (offer) => {
+    const next = offer.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     try {
-      await partnerService.updateOfferStatus(offer.offer_id, nextStatus)
-      showSuccess(`Offer #${offer.offer_id} marked ${nextStatus}.`)
-      reloadData()
+      await offersApi.updateStatus(offer.offerId, next);
+      toast.success(`Offer #${offer.offerId} set to ${next}.`);
+      load(filters);
     } catch (err) {
-      showApiError(err, 'Status update failed')
+      toast.error(err.message);
     }
-  }
+  };
 
-  if (loading) {
-    return <LoadingSpinner label="Loading resource offers..." />
-  }
+  const canPublish = isPartner && myOrg?.verificationStatus === 'VERIFIED';
 
   return (
-    <div className="d-flex flex-column gap-4">
-      <div>
-        <h1 className="h3 mb-1 fw-bold">Partner Resource Offers</h1>
-        <p className="text-muted small mb-0">
-          Publish, edit, and manage availability windows for your resource offers.
-        </p>
+    <div>
+      <div className="page-header">
+        <div>
+          <h1>{isPartner ? 'My Resource Offers' : 'Resource Offers'}</h1>
+          <p className="page-subtitle">
+            {isPartner
+              ? 'Publish and manage aid supplies offered by your verified organization.'
+              : 'Browse available partner supplies with live remaining balance.'}
+          </p>
+        </div>
+        {isPartner && (
+          <button type="button" className="btn btn-primary" disabled={!canPublish} onClick={openCreate}>
+            + Publish Offer
+          </button>
+        )}
       </div>
 
-      {!isVerified ? (
-        <div className="alert alert-warning d-flex align-items-center justify-content-between gap-2">
-          <div className="d-flex align-items-center gap-2">
-            <Lock size={18} />
-            <span>
-              <strong>Publishing Restricted:</strong> Only <code>VERIFIED</code> partner
-              organizations can publish resource offers. Current status:{' '}
-              <StatusBadge value={org?.verification_status || 'PENDING'} />
-            </span>
-          </div>
-          <Link to="/partner/verification" className="btn btn-sm btn-outline-light">
-            Check Verification
-          </Link>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-header py-3 d-flex align-items-center gap-2">
-            <Plus size={16} className="rl-text-accent" />
-            <h2 className="h6 mb-0 fw-semibold">Publish New Resource Offer</h2>
-          </div>
-          <div className="card-body">
-            <form onSubmit={handleCreate}>
-              <div className="row g-3">
-                <div className="col-md-4">
-                  <label className="form-label small fw-semibold">Category *</label>
-                  <select
-                    className="form-select"
-                    value={form.category}
-                    onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-                  >
-                    {COMMON_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="col-md-2">
-                  <label className="form-label small fw-semibold">Available Qty *</label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    className="form-control"
-                    value={form.available_quantity}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, available_quantity: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="col-md-2">
-                  <label className="form-label small fw-semibold">Unit *</label>
-                  <select
-                    className="form-select"
-                    value={form.unit}
-                    onChange={(e) => setForm((p) => ({ ...p, unit: e.target.value }))}
-                  >
-                    {COMMON_UNITS.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="col-md-4">
-                  <label className="form-label small fw-semibold">Location Area *</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={255}
-                    className="form-control"
-                    value={form.area}
-                    onChange={(e) => setForm((p) => ({ ...p, area: e.target.value }))}
-                    placeholder="e.g. East Hub / North Ward"
-                  />
-                </div>
-                <div className="col-md-3">
-                  <label className="form-label small fw-semibold">Available From</label>
-                  <input
-                    type="date"
-                    className="form-control"
-                    value={form.availability_start}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, availability_start: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="col-md-3">
-                  <label className="form-label small fw-semibold">Available Until</label>
-                  <input
-                    type="date"
-                    className="form-control"
-                    value={form.availability_end}
-                    onChange={(e) => setForm((p) => ({ ...p, availability_end: e.target.value }))}
-                  />
-                </div>
-                <div className="col-md-6">
-                  <label className="form-label small fw-semibold">Description</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={form.description}
-                    onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                    placeholder="Packaging, storage notes, pickup instructions"
-                  />
-                </div>
-              </div>
-              <div className="d-flex justify-content-end mt-3">
-                <button type="submit" disabled={submitting} className="btn btn-primary btn-sm">
-                  {submitting ? 'Publishing...' : 'Publish Offer'}
-                </button>
-              </div>
-            </form>
-          </div>
+      {isPartner && !canPublish && !loading && (
+        <div className="alert alert-warning">
+          Only <strong>VERIFIED</strong> partner organizations can publish resource offers.
+          {myOrg ? ` Current status: ${myOrg.verificationStatus}.` : ' Please register your organization first.'}
         </div>
       )}
 
-      <div className="card">
-        <div className="card-header py-3 d-flex align-items-center gap-2">
-          <Package size={16} className="rl-text-accent" />
-          <h2 className="h6 mb-0 fw-semibold">Published Offers</h2>
+      <form
+        className="filters-bar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const next = { ...filters, page: 0 };
+          setFilters(next);
+          load(next);
+        }}
+      >
+        <div className="field">
+          <label>Status</label>
+          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">All</option>
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="INACTIVE">INACTIVE</option>
+            <option value="EXPIRED">EXPIRED</option>
+          </select>
         </div>
-        <div className="card-body p-0">
-          {offers.length === 0 ? (
-            <EmptyState title="No offers published yet" />
-          ) : (
-            <div className="table-responsive">
-              <table className="table table-hover align-middle mb-0 rl-table">
-                <thead className="table-light">
+        <div className="field">
+          <label>Category</label>
+          <input value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })} />
+        </div>
+        <div className="field">
+          <label>Area</label>
+          <input value={filters.area} onChange={(e) => setFilters({ ...filters, area: e.target.value })} />
+        </div>
+        <button type="submit" className="btn btn-primary">Apply</button>
+      </form>
+
+      <ErrorAlert error={error} />
+
+      <div className="card card-flush">
+        {loading ? (
+          <LoadingState />
+        ) : !data?.content?.length ? (
+          <EmptyState message="No resource offers found." />
+        ) : (
+          <>
+            <div className="table-wrap">
+              <table>
+                <thead>
                   <tr>
                     <th>ID</th>
+                    {!isPartner && <th>Partner</th>}
                     <th>Category</th>
                     <th>Area</th>
-                    <th>Available / Remaining</th>
+                    <th>Balance (Rem / Alloc / Total)</th>
                     <th>Window</th>
                     <th>Status</th>
-                    <th className="text-end">Actions</th>
+                    {(isPartner) && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {offers.map((o) => (
-                    <tr key={o.offer_id}>
-                      <td className="fw-semibold">#{o.offer_id}</td>
+                  {data.content.map((o) => (
+                    <tr key={o.offerId}>
+                      <td>#{o.offerId}</td>
+                      {!isPartner && <td><strong>{o.partnerName}</strong></td>}
                       <td>
-                        <div className="fw-medium">{o.category}</div>
-                        <div className="small text-muted">{o.description}</div>
+                        <strong>{o.category}</strong>
+                        {o.description && (
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{o.description}</div>
+                        )}
                       </td>
-                      <td className="small">{o.area}</td>
-                      <td className="small">
-                        <strong className="rl-text-accent">
-                          {formatNumber(o.remaining_quantity ?? o.available_quantity)}
-                        </strong>{' '}
-                        remaining of {formatNumber(o.available_quantity)} {o.unit}
-                      </td>
-                      <td className="small">
-                        {formatDate(o.availability_start)} – {formatDate(o.availability_end)}
-                      </td>
+                      <td>{o.area}</td>
                       <td>
-                        <StatusBadge value={o.status} />
+                        <strong>{o.remainingBalance}</strong> / {o.allocatedQuantity} / {o.availableQuantity} {o.unit}
                       </td>
-                      <td className="text-end">
-                        <div className="d-inline-flex gap-1">
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-primary"
-                            title="Edit Offer"
-                            onClick={() => openEditModal(o)}
-                          >
-                            <Edit3 size={13} />
-                          </button>
-                          {o.status !== 'EXPIRED' && (
+                      <td style={{ fontSize: '0.78rem' }}>
+                        {formatDate(o.availabilityStart)} → {formatDate(o.availabilityEnd)}
+                      </td>
+                      <td><StatusBadge status={o.status} /></td>
+                      {(isPartner) && (
+                        <td>
+                          <div className="actions-cell">
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEdit(o)}>
+                              Edit
+                            </button>
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
-                              onClick={() => handleToggleStatus(o)}
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => toggleStatus(o)}
                             >
-                              <Power size={13} />
                               {o.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                             </button>
-                          )}
-                        </div>
-                      </td>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          )}
-        </div>
+            <Pagination data={data} onPageChange={(page) => setFilters((f) => ({ ...f, page }))} />
+          </>
+        )}
       </div>
 
-      <Modal
-        open={Boolean(editingOffer)}
-        title={editingOffer ? `Edit Resource Offer #${editingOffer.offer_id}` : ''}
-        onClose={() => setEditingOffer(null)}
-      >
-        <form onSubmit={handleSaveEdit}>
-          <div className="row g-3">
-            <div className="col-md-6">
-              <label className="form-label small fw-semibold">Category *</label>
-              <select
-                className="form-select"
-                value={editForm.category}
-                onChange={(e) => setEditForm((p) => ({ ...p, category: e.target.value }))}
-              >
-                {COMMON_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+      {modal && (
+        <Modal
+          title={modal.mode === 'create' ? 'Publish Resource Offer' : `Edit Offer #${modal.offer.offerId}`}
+          onClose={() => setModal(null)}
+          footer={
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancel</button>
+              <button type="submit" form="offer-form" className="btn btn-primary" disabled={saving}>
+                {saving ? 'Saving…' : 'Save Offer'}
+              </button>
+            </>
+          }
+        >
+          <ErrorAlert error={modalErr} />
+          <form id="offer-form" onSubmit={saveOffer} className="form-grid">
+            <div className="field">
+              <label>Category *</label>
+              <input required value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="e.g., Drinking Water" />
             </div>
-            <div className="col-md-3">
-              <label className="form-label small fw-semibold">Available Qty *</label>
-              <input
-                type="number"
-                min={Math.max(1, editingOffer?.allocated_quantity || 1)}
-                required
-                className="form-control"
-                value={editForm.available_quantity}
-                onChange={(e) =>
-                  setEditForm((p) => ({ ...p, available_quantity: e.target.value }))
-                }
-              />
+            <div className="field">
+              <label>Area *</label>
+              <input required value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} />
             </div>
-            <div className="col-md-3">
-              <label className="form-label small fw-semibold">Unit *</label>
-              <select
-                className="form-select"
-                value={editForm.unit}
-                onChange={(e) => setEditForm((p) => ({ ...p, unit: e.target.value }))}
-              >
-                {COMMON_UNITS.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-              </select>
+            <div className="field">
+              <label>Available Quantity *</label>
+              <input type="number" min="1" required value={form.availableQuantity} onChange={(e) => setForm({ ...form, availableQuantity: e.target.value })} />
             </div>
-            <div className="col-md-12">
-              <label className="form-label small fw-semibold">Location Area *</label>
-              <input
-                type="text"
-                required
-                maxLength={255}
-                className="form-control"
-                value={editForm.area}
-                onChange={(e) => setEditForm((p) => ({ ...p, area: e.target.value }))}
-              />
+            <div className="field">
+              <label>Unit *</label>
+              <input required value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} placeholder="e.g., cans" />
             </div>
-            <div className="col-md-6">
-              <label className="form-label small fw-semibold">Available From</label>
-              <input
-                type="date"
-                className="form-control"
-                value={editForm.availability_start}
-                onChange={(e) =>
-                  setEditForm((p) => ({ ...p, availability_start: e.target.value }))
-                }
-              />
+            <div className="field">
+              <label>Availability Start</label>
+              <input type="date" value={form.availabilityStart} onChange={(e) => setForm({ ...form, availabilityStart: e.target.value })} />
             </div>
-            <div className="col-md-6">
-              <label className="form-label small fw-semibold">Available Until</label>
-              <input
-                type="date"
-                className="form-control"
-                value={editForm.availability_end}
-                onChange={(e) =>
-                  setEditForm((p) => ({ ...p, availability_end: e.target.value }))
-                }
-              />
+            <div className="field">
+              <label>Availability End</label>
+              <input type="date" value={form.availabilityEnd} onChange={(e) => setForm({ ...form, availabilityEnd: e.target.value })} />
             </div>
-            <div className="col-12">
-              <label className="form-label small fw-semibold">Description</label>
-              <textarea
-                rows={2}
-                className="form-control"
-                value={editForm.description}
-                onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
-              />
+            <div className="field span-2">
+              <label>Description</label>
+              <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </div>
-          </div>
-          <div className="d-flex justify-content-end gap-2 mt-3">
-            <button
-              type="button"
-              className="btn btn-outline-secondary btn-sm"
-              onClick={() => setEditingOffer(null)}
-            >
-              Cancel
-            </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary btn-sm">
-              {submitting ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        </form>
-      </Modal>
+          </form>
+        </Modal>
+      )}
     </div>
-  )
+  );
 }
-
-export default PartnerOffersPage

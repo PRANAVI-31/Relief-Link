@@ -1,75 +1,73 @@
-import { useCallback, useEffect, useState } from 'react'
-import {
-  clearStoredSession,
-  getStoredToken,
-  getStoredUser,
-  isDemoMode,
-  setDemoMode,
-} from '../services/apiClient'
-import { authService } from '../services/authService'
-import { AuthContext } from './context'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { authApi } from '../api/endpoints';
+import { getToken, setToken, setUnauthorizedHandler } from '../api/client';
 
-/**
- * Manages JWT session, active role, and Live API vs Offline Demo mode.
- */
+const AuthContext = createContext(null);
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => getStoredUser())
-  const [token, setToken] = useState(() => getStoredToken())
-  const [demoMode, setDemoModeState] = useState(() => isDemoMode())
-
-  useEffect(() => {
-    const handleUnauthorized = () => {
-      setUser(null)
-      setToken(null)
-    }
-    window.addEventListener('relieflink:unauthorized', handleUnauthorized)
-    return () => window.removeEventListener('relieflink:unauthorized', handleUnauthorized)
-  }, [])
-
-  const login = useCallback(async (credentials) => {
-    const session = await authService.login(credentials)
-    setToken(session.token)
-    setUser(session.user)
-    return session
-  }, [])
-
-  const register = useCallback(async (payload) => {
-    const session = await authService.register(payload)
-    if (session.token && session.user) {
-      setToken(session.token)
-      setUser(session.user)
-    }
-    return session
-  }, [])
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   const logout = useCallback(() => {
-    authService.logout()
-    setToken(null)
-    setUser(null)
-  }, [])
+    setToken(null);
+    setUser(null);
+  }, []);
 
-  const toggleDemoMode = useCallback((enabled) => {
-    setDemoMode(enabled)
-    setDemoModeState(enabled)
-    clearStoredSession()
-    setToken(null)
-    setUser(null)
-  }, [])
+  const refreshUser = useCallback(async () => {
+    const token = getToken();
+    if (!token) {
+      setUser(null);
+      setLoading(false);
+      return null;
+    }
+    try {
+      const me = await authApi.me();
+      setUser(me);
+      return me;
+    } catch {
+      setToken(null);
+      setUser(null);
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(logout);
+    refreshUser();
+  }, [logout, refreshUser]);
+
+  const login = useCallback(async (email, password) => {
+    const res = await authApi.login({ email, password });
+    setToken(res.token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
+  const register = useCallback(async (payload) => {
+    const res =
+      payload instanceof FormData
+        ? await authApi.registerWithDetails(payload)
+        : await authApi.register(payload);
+    if (res.token && !res.approvalRequired) {
+      setToken(res.token);
+      setUser(res.user);
+    }
+    return res;
+  }, []);
+
+  const hasRole = useCallback((...roles) => !!user && roles.includes(user.role), [user]);
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        isAuthenticated: Boolean(user && token),
-        demoMode,
-        login,
-        register,
-        logout,
-        toggleDemoMode,
-      }}
-    >
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser, hasRole }}>
       {children}
     </AuthContext.Provider>
-  )
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
 }
